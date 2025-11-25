@@ -20,32 +20,27 @@ const CONFIG = {
   PORT: process.env.PORT || 3000,
   NODE_ENV: process.env.NODE_ENV || 'development',
   
-  // Supabase (Service Role pour backend)
   SUPABASE_URL: process.env.SUPABASE_URL,
-  SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY, // ⚠️ Jamais exposé au client
+  SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
   
-  // Lygos Payment API
   LYGOS_API_URL: process.env.LYGOS_API_URL || 'https://api.lygos.cm',
-  LYGOS_API_KEY: process.env.LYGOS_API_KEY, // 🔐 Secret
-  LYGOS_WEBHOOK_SECRET: process.env.LYGOS_WEBHOOK_SECRET, // 🔐 Pour vérifier webhooks
+  LYGOS_API_KEY: process.env.LYGOS_API_KEY,
+  LYGOS_WEBHOOK_SECRET: process.env.LYGOS_WEBHOOK_SECRET,
   
-  // Sécurité
   ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS?.split(',') || ['http://localhost:8000'],
-  RATE_LIMIT_WINDOW: 15 * 60 * 1000, // 15 minutes
-  RATE_LIMIT_MAX: 100, // requêtes max par fenêtre
+  RATE_LIMIT_WINDOW: 15 * 60 * 1000,
+  RATE_LIMIT_MAX: 100,
   
-  // Timeouts
   PAYMENT_TIMEOUT: 30000,
   DB_TIMEOUT: 10000
 };
 
 // Vérification variables obligatoires
 const requiredEnvVars = [
-const requiredEnvVars = [
-  'https://tdkuclefcepzlmoojslh.supabase.co',
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRka3VjbGVmY2Vwemxtb29qc2xoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjE2NDc0MjgsImV4cCI6MjA3NzIyMzQyOH0.O2GDaUgospx0_rraJNBGmBLnVcOV16e1340sjGUZyk8',
-  'lygosapp-d7f826be-c66e-495b-afa9-d7d9e3643eee',
-  'https://api.lygosapp.com/v1/'
+  'SUPABASE_URL',
+  'SUPABASE_SERVICE_ROLE_KEY',
+  'LYGOS_API_KEY',
+  'LYGOS_WEBHOOK_SECRET'
 ];
 
 requiredEnvVars.forEach(varName => {
@@ -55,7 +50,7 @@ requiredEnvVars.forEach(varName => {
   }
 });
 
-// Init Supabase avec Service Role (accès complet backend)
+// Init Supabase
 const supabase = createClient(
   CONFIG.SUPABASE_URL,
   CONFIG.SUPABASE_SERVICE_ROLE_KEY,
@@ -69,7 +64,6 @@ const supabase = createClient(
 // MIDDLEWARES DE SÉCURITÉ
 // =============================================
 
-// Helmet: Headers de sécurité HTTP
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
@@ -86,7 +80,6 @@ app.use(helmet({
   }
 }));
 
-// CORS configuré strictement
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin || CONFIG.ALLOWED_ORIGINS.includes(origin)) {
@@ -100,11 +93,9 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
 
-// Parse JSON avec limite de taille
 app.use(express.json({ limit: '10kb' }));
 app.use(express.urlencoded({ extended: true, limit: '10kb' }));
 
-// Rate Limiting global
 const limiter = rateLimit({
   windowMs: CONFIG.RATE_LIMIT_WINDOW,
   max: CONFIG.RATE_LIMIT_MAX,
@@ -114,20 +105,17 @@ const limiter = rateLimit({
 });
 app.use(limiter);
 
-// Rate Limiting strict pour paiements
 const paymentLimiter = rateLimit({
-  windowMs: 60 * 1000, // 1 minute
-  max: 5, // 5 paiements max par minute
+  windowMs: 60 * 1000,
+  max: 5,
   skipSuccessfulRequests: false,
   message: { error: 'Limite de paiements atteinte' }
 });
 
-// Logging sécurisé (sans données sensibles)
 app.use((req, res, next) => {
   const timestamp = new Date().toISOString();
   const sanitizedBody = { ...req.body };
   
-  // Masquer données sensibles dans logs
   ['customer_email', 'customer_phone', 'api_key'].forEach(field => {
     if (sanitizedBody[field]) {
       sanitizedBody[field] = '***REDACTED***';
@@ -146,14 +134,12 @@ app.use((req, res, next) => {
 // UTILITAIRES
 // =============================================
 
-// Génération d'ID unique sécurisé
 function generateSecureId(prefix = 'TXN') {
   const timestamp = Date.now();
   const random = crypto.randomBytes(8).toString('hex').toUpperCase();
   return `${prefix}-${timestamp}-${random}`;
 }
 
-// Hash HMAC pour vérification webhooks
 function verifyWebhookSignature(payload, signature) {
   const expectedSignature = crypto
     .createHmac('sha256', CONFIG.LYGOS_WEBHOOK_SECRET)
@@ -166,25 +152,21 @@ function verifyWebhookSignature(payload, signature) {
   );
 }
 
-// Validation montant (empêche montants négatifs/invalides)
 function validateAmount(amount) {
   const num = parseFloat(amount);
-  return !isNaN(num) && num > 0 && num < 10000000; // Max 10M FCFA
+  return !isNaN(num) && num > 0 && num < 10000000;
 }
 
-// Validation email
 function validateEmail(email) {
   const regex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   return regex.test(email);
 }
 
-// Validation téléphone
 function validatePhone(phone) {
   const cleaned = phone.replace(/\s+/g, '');
   return /^\+\d{10,15}$/.test(cleaned);
 }
 
-// Sanitization basique
 function sanitizeString(str, maxLength = 200) {
   if (typeof str !== 'string') return '';
   return str.trim().slice(0, maxLength).replace(/[<>]/g, '');
@@ -194,7 +176,6 @@ function sanitizeString(str, maxLength = 200) {
 // ROUTES
 // =============================================
 
-// Health Check
 app.get('/health', (req, res) => {
   res.json({
     status: 'healthy',
@@ -204,17 +185,12 @@ app.get('/health', (req, res) => {
   });
 });
 
-// =============================================
-// INITIALISATION PAIEMENT (Endpoint Principal)
-// =============================================
-
 app.post('/api/payment/initialize', paymentLimiter, async (req, res) => {
   const transactionId = generateSecureId('TXN');
   
   try {
     console.log(`\n🔐 [${transactionId}] Initialisation paiement`);
     
-    // 1️⃣ VALIDATION DES DONNÉES
     const {
       order_id,
       amount,
@@ -227,7 +203,6 @@ app.post('/api/payment/initialize', paymentLimiter, async (req, res) => {
       failure_url
     } = req.body;
     
-    // Validation obligatoire
     if (!order_id || !amount || !customer_email || !customer_phone) {
       console.error(`❌ [${transactionId}] Données manquantes`);
       return res.status(400).json({
@@ -236,7 +211,6 @@ app.post('/api/payment/initialize', paymentLimiter, async (req, res) => {
       });
     }
     
-    // Validation montant
     if (!validateAmount(amount)) {
       console.error(`❌ [${transactionId}] Montant invalide: ${amount}`);
       return res.status(400).json({
@@ -245,7 +219,6 @@ app.post('/api/payment/initialize', paymentLimiter, async (req, res) => {
       });
     }
     
-    // Validation email
     if (!validateEmail(customer_email)) {
       console.error(`❌ [${transactionId}] Email invalide`);
       return res.status(400).json({
@@ -254,7 +227,6 @@ app.post('/api/payment/initialize', paymentLimiter, async (req, res) => {
       });
     }
     
-    // Validation téléphone
     if (!validatePhone(customer_phone)) {
       console.error(`❌ [${transactionId}] Téléphone invalide`);
       return res.status(400).json({
@@ -263,7 +235,6 @@ app.post('/api/payment/initialize', paymentLimiter, async (req, res) => {
       });
     }
     
-    // 2️⃣ VÉRIFICATION COMMANDE DANS DB
     console.log(`🔍 [${transactionId}] Vérification commande ${order_id}`);
     
     const { data: order, error: orderError } = await supabase
@@ -280,7 +251,6 @@ app.post('/api/payment/initialize', paymentLimiter, async (req, res) => {
       });
     }
     
-    // Vérification statut (empêche double paiement)
     if (order.status === 'completed') {
       console.warn(`⚠️ [${transactionId}] Commande déjà payée`);
       return res.status(400).json({
@@ -289,14 +259,12 @@ app.post('/api/payment/initialize', paymentLimiter, async (req, res) => {
       });
     }
     
-    // Vérification montant (sécurité critique)
     if (Math.abs(order.total_amount - amount) > 0.01) {
       console.error(`❌ [${transactionId}] Montant incorrect:`, {
         expected: order.total_amount,
         received: amount
       });
       
-      // Log tentative de fraude
       await supabase.from('security_logs').insert([{
         event_type: 'amount_mismatch',
         order_id: order_id,
@@ -313,8 +281,6 @@ app.post('/api/payment/initialize', paymentLimiter, async (req, res) => {
     }
     
     console.log(`✅ [${transactionId}] Validation réussie`);
-    
-    // 3️⃣ APPEL API LYGOS
     console.log(`💳 [${transactionId}] Appel API Lygos`);
     
     const lygosPayload = {
@@ -351,14 +317,12 @@ app.post('/api/payment/initialize', paymentLimiter, async (req, res) => {
     if (!lygosResponse.ok) {
       const errorData = await lygosResponse.json().catch(() => ({}));
       console.error(`❌ [${transactionId}] Erreur Lygos:`, errorData);
-      
       throw new Error(errorData.message || 'Erreur API Lygos');
     }
     
     const lygosData = await lygosResponse.json();
     console.log(`✅ [${transactionId}] Réponse Lygos:`, lygosData);
     
-    // 4️⃣ ENREGISTREMENT TRANSACTION
     const { error: txError } = await supabase
       .from('payment_transactions')
       .insert([{
@@ -381,10 +345,8 @@ app.post('/api/payment/initialize', paymentLimiter, async (req, res) => {
     
     if (txError) {
       console.error(`❌ [${transactionId}] Erreur DB:`, txError);
-      // Continue quand même (transaction Lygos créée)
     }
     
-    // 5️⃣ MISE À JOUR COMMANDE
     await supabase
       .from('orders')
       .update({
@@ -396,7 +358,6 @@ app.post('/api/payment/initialize', paymentLimiter, async (req, res) => {
     
     console.log(`✅ [${transactionId}] Paiement initialisé avec succès`);
     
-    // 6️⃣ RÉPONSE CLIENT
     res.json({
       success: true,
       transaction_id: transactionId,
@@ -407,7 +368,6 @@ app.post('/api/payment/initialize', paymentLimiter, async (req, res) => {
   } catch (error) {
     console.error(`❌ [${transactionId}] Erreur fatale:`, error);
     
-    // Log erreur
     await supabase.from('error_logs').insert([{
       transaction_id: transactionId,
       error_type: error.name,
@@ -424,15 +384,10 @@ app.post('/api/payment/initialize', paymentLimiter, async (req, res) => {
   }
 });
 
-// =============================================
-// WEBHOOK LYGOS (Confirmation Paiement)
-// =============================================
-
 app.post('/api/payment/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
   try {
     console.log('\n🔔 Webhook Lygos reçu');
     
-    // 1️⃣ VÉRIFICATION SIGNATURE
     const signature = req.headers['x-lygos-signature'] || req.headers['x-webhook-signature'];
     
     if (!signature) {
@@ -445,7 +400,6 @@ app.post('/api/payment/webhook', express.raw({ type: 'application/json' }), asyn
     if (!verifyWebhookSignature(payload, signature)) {
       console.error('❌ Signature webhook invalide');
       
-      // Log tentative de fraude
       await supabase.from('security_logs').insert([{
         event_type: 'invalid_webhook_signature',
         payload: payload,
@@ -458,7 +412,6 @@ app.post('/api/payment/webhook', express.raw({ type: 'application/json' }), asyn
     
     console.log('✅ Signature vérifiée');
     
-    // 2️⃣ TRAITEMENT SELON STATUT
     const {
       transaction_id,
       status,
@@ -469,7 +422,6 @@ app.post('/api/payment/webhook', express.raw({ type: 'application/json' }), asyn
     
     console.log(`📦 Webhook pour transaction ${transaction_id}:`, status);
     
-    // Mise à jour transaction
     const { error: txUpdateError } = await supabase
       .from('payment_transactions')
       .update({
@@ -484,11 +436,9 @@ app.post('/api/payment/webhook', express.raw({ type: 'application/json' }), asyn
       console.error('❌ Erreur mise à jour transaction:', txUpdateError);
     }
     
-    // Traitement selon statut
     if (status === 'success' || status === 'completed') {
       console.log('✅ Paiement confirmé');
       
-      // Mise à jour commande
       const { data: order, error: orderError } = await supabase
         .from('orders')
         .update({
@@ -505,7 +455,6 @@ app.post('/api/payment/webhook', express.raw({ type: 'application/json' }), asyn
         console.error('❌ Erreur mise à jour commande:', orderError);
       }
       
-      // Mise à jour stats client
       if (order && order.customer_id) {
         const { data: customer } = await supabase
           .from('customers')
@@ -526,7 +475,6 @@ app.post('/api/payment/webhook', express.raw({ type: 'application/json' }), asyn
         }
       }
       
-      // Mise à jour analytics
       if (order) {
         await supabase.from('shop_analytics').insert([{
           shop_id: order.shop_id,
@@ -551,7 +499,6 @@ app.post('/api/payment/webhook', express.raw({ type: 'application/json' }), asyn
         .eq('id', metadata?.order_id || order_id);
     }
     
-    // Réponse rapide à Lygos
     res.json({ received: true });
     
   } catch (error) {
@@ -568,10 +515,6 @@ app.post('/api/payment/webhook', express.raw({ type: 'application/json' }), asyn
     res.status(500).json({ error: 'Erreur traitement webhook' });
   }
 });
-
-// =============================================
-// VÉRIFICATION STATUT PAIEMENT
-// =============================================
 
 app.get('/api/payment/status/:order_id', async (req, res) => {
   try {
@@ -605,10 +548,6 @@ app.get('/api/payment/status/:order_id', async (req, res) => {
     });
   }
 });
-
-// =============================================
-// GESTION ERREURS
-// =============================================
 
 // 404
 app.use((req, res) => {
@@ -645,7 +584,6 @@ const server = app.listen(CONFIG.PORT, () => {
   console.log('='.repeat(60) + '\n');
 });
 
-// Graceful shutdown
 process.on('SIGTERM', () => {
   console.log('🛑 SIGTERM reçu, arrêt gracieux...');
   server.close(() => {

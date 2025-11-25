@@ -41,10 +41,11 @@ const CONFIG = {
 
 // Vérification variables obligatoires
 const requiredEnvVars = [
-  'SUPABASE_URL',
-  'SUPABASE_SERVICE_ROLE_KEY',
-  'LYGOS_API_KEY',
-  'LYGOS_WEBHOOK_SECRET'
+const requiredEnvVars = [
+  'https://tdkuclefcepzlmoojslh.supabase.co',
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRka3VjbGVmY2Vwemxtb29qc2xoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjE2NDc0MjgsImV4cCI6MjA3NzIyMzQyOH0.O2GDaUgospx0_rraJNBGmBLnVcOV16e1340sjGUZyk8',
+  'lygosapp-d7f826be-c66e-495b-afa9-d7d9e3643eee',
+  'https://api.lygosapp.com/v1/'
 ];
 
 requiredEnvVars.forEach(varName => {

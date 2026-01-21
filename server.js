@@ -27,7 +27,19 @@ const CONFIG = {
   LYGOS_API_KEY: process.env.LYGOS_API_KEY,
   LYGOS_WEBHOOK_SECRET: process.env.LYGOS_WEBHOOK_SECRET,
   
-  ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS?.split(',') || ['http://localhost:8000'],
+  // 🔥 CORRECTION CORS - Liste complète des origines autorisées
+  ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS?.split(',') || [
+    'http://localhost:8000',
+    'http://localhost:5500',
+    'http://localhost:3000',
+    'http://127.0.0.1:5500',
+    'http://127.0.0.1:8000',
+    'https://kwelly.onrender.com',
+    'https://odashop.netlify.app',
+    'https://claude.site',
+    'https://claude.ai'
+  ],
+  
   RATE_LIMIT_WINDOW: 15 * 60 * 1000,
   RATE_LIMIT_MAX: 100,
   
@@ -80,18 +92,40 @@ app.use(helmet({
   }
 }));
 
+// 🔥 CORRECTION CORS - Configuration améliorée
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || CONFIG.ALLOWED_ORIGINS.includes(origin)) {
-      callback(null, true);
-    } else {
-      callback(new Error('CORS non autorisé'));
+    // Autoriser les requêtes sans origin (Postman, curl, mobile apps)
+    if (!origin) {
+      console.log('✅ Requête sans origin autorisée (Postman/curl/mobile)');
+      return callback(null, true);
     }
+    
+    // Vérifier si l'origine est dans la liste autorisée
+    if (CONFIG.ALLOWED_ORIGINS.includes(origin)) {
+      console.log(`✅ Origin autorisée: ${origin}`);
+      return callback(null, true);
+    }
+    
+    // Logging détaillé pour debug
+    console.warn(`⚠️ Origin refusée: ${origin}`);
+    console.log(`📋 Origins autorisées:`, CONFIG.ALLOWED_ORIGINS);
+    
+    // Retourner une erreur avec plus de détails
+    const error = new Error('CORS_NOT_ALLOWED');
+    error.origin = origin;
+    error.allowedOrigins = CONFIG.ALLOWED_ORIGINS;
+    callback(error);
   },
   credentials: true,
-  methods: ['GET', 'POST'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Requested-With'],
+  exposedHeaders: ['Content-Range', 'X-Content-Range'],
+  maxAge: 86400 // 24 heures - réduit les requêtes preflight
 }));
+
+// OPTIONS preflight pour toutes les routes
+app.options('*', cors());
 
 app.use(express.json({ limit: '10kb' }));
 app.use(express.urlencoded({ extended: true, limit: '10kb' }));
@@ -101,7 +135,9 @@ const limiter = rateLimit({
   max: CONFIG.RATE_LIMIT_MAX,
   message: { error: 'Trop de requêtes, réessayez plus tard' },
   standardHeaders: true,
-  legacyHeaders: false
+  legacyHeaders: false,
+  // Skip rate limit pour les requêtes de health check
+  skip: (req) => req.path === '/health'
 });
 app.use(limiter);
 
@@ -112,6 +148,7 @@ const paymentLimiter = rateLimit({
   message: { error: 'Limite de paiements atteinte' }
 });
 
+// Logging amélioré
 app.use((req, res, next) => {
   const timestamp = new Date().toISOString();
   const sanitizedBody = { ...req.body };
@@ -123,8 +160,9 @@ app.use((req, res, next) => {
   });
   
   console.log(`[${timestamp}] ${req.method} ${req.path}`, {
+    origin: req.headers.origin || 'no-origin',
     ip: req.ip,
-    body: sanitizedBody
+    userAgent: req.get('user-agent')?.substring(0, 50) || 'unknown'
   });
   
   next();
@@ -181,7 +219,11 @@ app.get('/health', (req, res) => {
     status: 'healthy',
     timestamp: new Date().toISOString(),
     version: '1.0.0',
-    environment: CONFIG.NODE_ENV
+    environment: CONFIG.NODE_ENV,
+    cors: {
+      configured: true,
+      allowedOrigins: CONFIG.ALLOWED_ORIGINS.length
+    }
   });
 });
 
@@ -557,9 +599,22 @@ app.use((req, res) => {
   });
 });
 
-// Erreurs globales
+// 🔥 GESTION ERREURS AMÉLIORÉE - avec gestion CORS
 app.use((err, req, res, next) => {
   console.error('❌ Erreur non gérée:', err);
+  
+  // Gestion spécifique erreur CORS
+  if (err.message === 'CORS_NOT_ALLOWED') {
+    return res.status(403).json({
+      success: false,
+      error: 'CORS: Origine non autorisée',
+      details: {
+        origin: err.origin,
+        message: 'Votre domaine n\'est pas dans la liste des origines autorisées',
+        contact: 'Contactez l\'administrateur pour ajouter votre domaine'
+      }
+    });
+  }
   
   res.status(err.status || 500).json({
     success: false,
@@ -579,7 +634,10 @@ const server = app.listen(CONFIG.PORT, () => {
   console.log('='.repeat(60));
   console.log(`📡 Port: ${CONFIG.PORT}`);
   console.log(`🌍 Environnement: ${CONFIG.NODE_ENV}`);
-  console.log(`🔐 CORS: ${CONFIG.ALLOWED_ORIGINS.join(', ')}`);
+  console.log(`🔐 CORS Origins autorisées:`);
+  CONFIG.ALLOWED_ORIGINS.forEach(origin => {
+    console.log(`   ✅ ${origin}`);
+  });
   console.log(`💳 Lygos API: ${CONFIG.LYGOS_API_URL}`);
   console.log('='.repeat(60) + '\n');
 });
